@@ -37,7 +37,7 @@ const pathCompletions = async (context) => {
   const lastSlash = matchedText.lastIndexOf('/');
   const dirPart = matchedText.slice(0, lastSlash + 1);
 
-  const cwd = state.sessionManager?.getHeader().cwd;
+  const cwd = state.currentCwd.value();
   const absDir = cwd + dirPart.slice(1);
 
   let listing: string;

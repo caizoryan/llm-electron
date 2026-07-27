@@ -9,7 +9,7 @@ export default  {
 		 * @param {number} numLines
 		 * @returns {Promise<string[]>}
 		 */
-	  readFirstNLines:(filePath, numLines) => {
+	  readFirstNLines:(event, [filePath, numLines]) => {
 			return new Promise((resolve, reject) => {
 			const stream = fs.createReadStream(filePath, { encoding: 'utf8' });
 			let leftover = '';
@@ -87,6 +87,15 @@ export default  {
         .map(e => e.isDirectory() ? `${e.name}/` : e.name)
         .join("\n")
 			return { success: true, files };
+		} catch (error) {
+			return { success: false, error: error.message };
+		}
+	},
+
+	appendFile: async (event, [filePath, content]) => {
+		try {
+			fs.appendFileSync(filePath, content, 'utf-8');
+			return { success: true };
 		} catch (error) {
 			return { success: false, error: error.message };
 		}

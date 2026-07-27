@@ -1,15 +1,13 @@
 import { dom } from './lib/dom.js';
 import { MD } from './lib/md.js';
 import { memo, reactive } from './lib/chowk.js';
-import { startAgentLoop } from '../agent/agent.js'
-import { createEvent, EventTypes } from '../agent/events.js'
-import { SessionManager } from '../agent/sessionManager.js'
+import { createEvent, EventTypes, mapPiSdkEvent } from '../agent/events.js'
 import { createUserMessage } from '../agent/sessionFormat.js'
 import { state, DEFAULT_CWD } from './state.js';
 
 import { createPromptEditor, createCwdEditor, getPromptEditor, getCwdEditor, Vim } from './editor.js'
 import { createToolCallItem, createToolCallResult } from './toolCallRenderer.js'
-import { getText, MessageRole, renderSessionItem, createSessionItemElement, createNarrativizationBlock, createUsageBlock } from './messageRenderer.js'
+import { getText, MessageRole, createSessionItemElement, createNarrativizationBlock, createUsageBlock } from './messageRenderer.js'
 import { createAgentRunningIndicator, createCwdModal, createCwdPicker, createModelDropdown, createThinkingToggle } from './sessionControls.js'
 
 // ===============================
@@ -94,17 +92,6 @@ let oneventhooks = [
     [EventTypes.RESPONSE_END]: (event) => {
       console.log("UPDATE USAGE", event, event.message.usage)
     }
-  },
-  {
-    [EventTypes.RESPONSE_END]: async () => {
-      if (!state.sessionManager) return;
-      try {
-        await state.sessionManager.write();
-        console.log('Session auto-saved to', state.sessionManager.getPath());
-      } catch (err) {
-        console.error('Failed to auto-save session:', err);
-      }
-    }
   }
 ]
 
@@ -116,6 +103,13 @@ const handleAgentEvent = (event) => {
   })
 };
 
+window.electronAPI.onAgentEvent((piEvent) => {
+  const event = mapPiSdkEvent(piEvent);
+  if (event) {
+    handleAgentEvent(event);
+  }
+});
+
 state.isAgentRunning.subscribe(value => value ? null : endAssistantMessage());
 
 state.isCwdModalOpen.subscribe((open) => {
@@ -125,7 +119,7 @@ state.isCwdModalOpen.subscribe((open) => {
     cwdEditor?.dispatch({
       changes: {
         from: 0, to: cwdEditor.state.doc.length,
-        insert: state.sessionManager?.getHeader().cwd || DEFAULT_CWD
+        insert: state.currentCwd.value() || DEFAULT_CWD
       },
     });
   }
@@ -151,31 +145,10 @@ const renderSession = () => {
   sessionMessagesContainer.innerHTML = '';
   sessionRenderer.innerHTML = '';
   sessionRenderer.appendChild(sessionMessagesContainer);
-
-  const messages = state.sessionManager ? state.sessionManager.getMessages() : [];
-  console.log("Rendering", messages, sessionMessagesContainer, state.sessionManager)
-  messages.forEach(message => sessionMessagesContainer.appendChild(
-    renderSessionItem(message, state.renderingStrategy.value())
-  ));
-
   sessionMessagesContainer.appendChild(promptBox);
 };
 
 const createSessionRenderer = () => {
-  document.addEventListener('keydown', async (event) => {
-    if ((event.metaKey || event.ctrlKey) && event.key === 's') {
-      event.preventDefault();
-      if (state.sessionManager) {
-        try {
-          await state.sessionManager.write();
-          console.log('Session saved to', state.sessionManager.getPath());
-        } catch (err) {
-          console.error('Failed to save session:', err);
-        }
-      }
-    }
-  });
-
   const inputAreaElement = dom(['div.prompt-editor']);
   const cwdEditorMount = dom(['div.cwd-editor']);
   const controlsRow = dom(['div.prompt-controls',
@@ -193,51 +166,33 @@ const createSessionRenderer = () => {
 
   Vim.defineEx("write", "w", async () => {
     setTimeout(async () => {
-      const cwdEditor = getCwdEditor();
       const promptEditor = getPromptEditor();
+      // if (!promptEditor?.hasFocus) return;
 
-      if (cwdEditor?.hasFocus) {
-        if (!state.sessionManager) return;
-        const newCwd = cwdEditor.state.doc.toString().trim();
-        if (!newCwd) return;
-        state.sessionManager.getHeader().cwd = newCwd;
-        state.currentCwd.next(newCwd);
-        state.isCwdModalOpen.next(false);
-        console.log('CWD updated to:', newCwd);
-        return;
+      const prompt = promptEditor.state.doc.toString().trim();
+			
+			// TODO: should send steer
+      if (!prompt || state.isAgentRunning.value()) return;
+
+      promptEditor.dispatch({ changes: { from: 0, to: promptEditor.state.doc.length, insert: '' } });
+      state.isAgentRunning.next(true);
+
+      const userMessage = createUserMessage(prompt);
+      handleAgentEvent(createEvent(EventTypes.USER_MESSAGE, { message: userMessage }));
+
+      if (!state.currentSessionPath.value()) {
+        const { path } = await window.electronAPI.createSession({
+          cwd: state.currentCwd.value(),
+          name: 'untitled',
+        });
+        state.currentSessionPath.next(path);
       }
 
-      if (promptEditor?.hasFocus) {
-        const prompt = promptEditor.state.doc.toString().trim();
-        if (!prompt || state.isAgentRunning.value()) return;
-        if (!state.sessionManager) return;
-
-        promptEditor.dispatch({ changes: { from: 0, to: promptEditor.state.doc.length, insert: '' } });
-        state.isAgentRunning.next(true);
-
-        const userMessage = createUserMessage(prompt);
-        state.sessionManager.appendMessage(userMessage);
-        handleAgentEvent(createEvent(EventTypes.USER_MESSAGE, { message: userMessage }));
-        await startAgentLoop(state.sessionManager, handleAgentEvent, state.currentModel.value(), state.thinkingMode.value());
-      }
-
+      await window.electronAPI.prompt(prompt);
     }, 10)
   });
 
-  state.currentSession.subscribe(async (path) => {
-    if (!path) return;
-    try {
-      state.sessionManager = await SessionManager.load(path);
-      console.log(state.sessionManager.getMessages(), state.sessionManager)
-      state.currentCwd.next(state.sessionManager.getHeader().cwd || DEFAULT_CWD);
-      renderSession();
-    } catch (e) {
-      console.error("Error loading session:", e);
-    }
-  });
-
   sessionMessagesContainer.appendChild(promptBox);
-
   return sessionRenderer;
 };
 

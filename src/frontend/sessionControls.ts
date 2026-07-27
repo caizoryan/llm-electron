@@ -1,9 +1,8 @@
 import { dom } from './lib/dom.js';
 import { memo } from './lib/chowk.js';
-import { models } from '../models.js';
 import { state, DEFAULT_CWD } from './state.js';
 
-const THINKING_STATES = ['low', 'medium', 'high'];
+const THINKING_STATES = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 
 export const createStrategyControls = () => {
   return dom(['.buttons',
@@ -15,13 +14,28 @@ export const createStrategyControls = () => {
 export const createModelDropdown = () => {
   return dom(['select.model-select',
     {
-      onchange: (e) => state.currentModel.next(e.target.value)
+      onchange: (e: Event) => {
+        const target = e.target as HTMLSelectElement;
+        const value = target.value;
+        const [provider, id] = value.split('/', 2);
+        const model = state.availableModels.value().find((m: any) => m.provider === provider && m.id === id);
+        if (!model) return;
+        state.currentModel.next(model);
+				console.log("Chaning current model", model)
+        if (state.currentSessionPath.value()) {
+					console.log("NO SERIOUSELY WTF?", model)
+          window.electronAPI.setModel(model).catch((err: any) => console.error('Failed to set model:', err));
+        }
+      }
     },
-    memo(() => models.filter(e => e.api != 'anthropic').map(m => {
-      let opts: any = { value: m.id };
-      m.id === state.currentModel.value() ? opts.selected = true : null;
-      return ['option', opts, m.name];
-    }), [state.currentModel])
+    memo(() => {
+      const current = state.currentModel.value();
+      return state.availableModels.value().map((m: any) => {
+        const value = `${m.provider}/${m.id}`;
+        const selected = current.provider === m.provider && current.id === m.id;
+        return ['option', { value, selected }, m.name ?? m.id];
+      });
+    }, [state.availableModels, state.currentModel])
   ]);
 };
 
@@ -31,7 +45,11 @@ export const createThinkingToggle = () => {
       onclick: () => {
         const current = state.thinkingMode.value();
         const nextIndex = (THINKING_STATES.indexOf(current) + 1) % THINKING_STATES.length;
-        state.thinkingMode.next(THINKING_STATES[nextIndex]);
+        const next = THINKING_STATES[nextIndex];
+        state.thinkingMode.next(next);
+        if (state.currentSessionPath.value()) {
+          window.electronAPI.setThinkingLevel(next).catch((err: any) => console.error('Failed to set thinking level:', err));
+        }
       }
     },
     memo(() => `Think: ${state.thinkingMode.value()}`, [state.thinkingMode])
@@ -44,7 +62,7 @@ export const createCwdPicker = () => {
       onclick: () => state.isCwdModalOpen.next(true),
       title: 'Change working directory',
     },
-    memo(() => state.currentCwd.value(), [state.currentSession, state.currentCwd]),
+    memo(() => state.currentCwd.value(), [state.currentSessionPath, state.currentCwd]),
   ]);
 };
 
@@ -66,7 +84,7 @@ export const createCwdModal = (editorMount: HTMLElement) => {
 export const createAgentRunningIndicator = () => {
   const indicator = dom(['span.agent-running-indicator']);
 
-  state.isAgentRunning.subscribe((running) => {
+  state.isAgentRunning.subscribe((running: boolean) => {
     indicator.classList.toggle('active', running);
   });
 

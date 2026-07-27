@@ -1,153 +1,43 @@
-# Development Plan
+# Plan: Rewrite Backend to Use pi-sdk
 
-## 1. Thinking Level Control
+This is the high-level plan. Detailed phase guides are in the `plan/` directory.
 
-- [x] Add dropdown UI component to session renderer
-- [x] Create reactive state for thinking level in frontend
-- [x] Research how to add thinking level parameter to zAPI
-- [x] Update `runAgentTurn` and `startAgentLoop` to accept thinking level parameter
-- [x] Pass thinking level to zAPI request body
-- [x] Connect frontend dropdown to agent calls
+## Decisions
 
-> UI will manage thinking level state. When changed, frontend passes it to agent on next prompt. No events needed for UI updates. Session persistence not required.
+| Area | Decision |
+|------|----------|
+| Integration | Full SDK in Electron main process |
+| Sessions | Start fresh with pi-sdk JSONL tree format; old `~/.llm_sessions/` files remain legacy |
+| Custom tools | Drop `render-html` and `render-interactive-question` for now |
+| Built-in tools | Enable `read`, `write`, `edit`, `grep`, `find`, `ls` — no `bash` |
+| Auth | Use pi-sdk standard `~/.pi/agent/auth.json` |
+| Models | Use pi-sdk built-in model registry via `ModelRuntime.getAvailable()` |
+| Resources | Use `DefaultResourceLoader` with standard pi discovery; move system prompt to `~/.pi/agent/SYSTEM.md` or `<cwd>/.pi/SYSTEM.md` |
+| Frontend | Keep existing UI look and components; rewrite event handling to consume pi-sdk native events |
+| Session API | Use simple `createAgentSession()` single-session lifecycle |
+| Compaction | Use pi-sdk defaults; tune later via settings |
+| Thinking levels | Use pi-sdk levels: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` |
 
-## 2. CodeMirror Editor for Prompt Input
+## Phases
 
-- [x] Add CodeMirror static JS files to repo
-- [x] Replace `<textarea>` with CodeMirror editor instance
-- [x] Configure basic options (line numbers, markdown mode, theme)
-- [x] Map keyboard shortcuts (Enter to submit, Shift+Enter for newline, Cmd/Ctrl+Enter to submit)
-- [x] Implement auto-resize behavior
-- [x] Set up focus management (auto-focus on load and after submission)
-- [x] Create custom autocompletion source using `fs.listFiles`
-- [x] Trigger autocomplete on `/`, `./`, `~` characters
-- [x] Configure syntax highlighting for markdown, JavaScript, JSON, Python
+1. **[Phase 1: Foundation and Cleanup](plan/phase-1-foundation-cleanup.md)** — Install pi-sdk, delete legacy agent files, create `~/.pi/agent/SYSTEM.md`.
+2. **[Phase 2: Main Process SDK Bridge](plan/phase-2-main-process-bridge.md)** — Build the main-process bridge with `AgentSession`, register IPC handlers, update preload.
+3. **[Phase 3: Frontend Event Migration](plan/phase-3-frontend-event-migration.md)** — Rewrite frontend to use IPC, map pi-sdk events to UI events.
+4. **[Phase 4: Session Format and Persistence](plan/phase-4-session-format-persistence.md)** — Verify pi-sdk session storage and adapt session list UI.
+5. **[Phase 5: Tools and Permissions](plan/phase-5-tools-permissions.md)** — Confirm built-in tools work, verify `bash` is disabled.
+6. **[Phase 6: Build, Test, and Polish](plan/phase-6-build-test-polish.md)** — Fix build issues, run smoke tests, clean up dead code, update docs.
 
-> CodeMirror will be imported as static, pre-compiled JS files for browser use—no Node.js required. No caching for autocomplete results.
-> **Completed:** Basic CodeMirror with vim mode and `:w` to submit. Auto-resize with max-height 300px. Took 25 mins.
+## Out of Scope
 
-## 3. CodeMirror for Code Blocks in Messages
+- `render-html` and `render-interactive-question` custom tools.
+- `bash` tool.
+- Advanced session forking/branching UI (pi-sdk supports it; simple session lifecycle for now).
+- Custom permission gate UI.
+- Compaction tuning (use defaults).
 
-- [x] Modify `md.js` to detect language in markdown code blocks
-- [x] Replace `<pre>` code blocks with CodeMirror instances for multi-line blocks
-- [x] Add styling for code block editors (read-only, minimal UI)
-- [x] Ensure code blocks remain collapsible within foldable messages
+## Open Questions for Later
 
-> Only multi-line `<pre>` items will get CodeMirror. Language will be detected during markdown parsing in `md.js`.
-
-## 4. Session Forking
-
-- [ ] Add "Fork" button to each session in session list
-- [ ] Create modal for naming forked session
-- [ ] Implement `copySessionFile(originalPath, newPath)` function
-- [ ] Handle unique naming conflicts (append `_1`, `_2`, etc.)
-- [ ] Refresh session list after forking
-- [ ] Automatically load new forked session after creation
-- [ ] Add "Forked from: {original}" indicator in session header
-- [ ] Add fork icon/badge in session list
-
-> Metadata tracking requires complete session file redesign. Research PI's design for this. Also add timestamps.
-
-## 5. Session File Redesign
-
-- [x] Research PI's session file design
-- [x] Design new session file structure with metadata section
-- [x] Add fields: `created_at`, `updated_at`, `forked_from`, `thinking_level`, etc.
-- [x] Migrate existing session files to new format (or support both)
-- [x] Update file read/write functions to handle new structure
-
-> Complete redesign needed to support metadata like timestamps and fork tracking.
-
-## 6. Session Management Enhancements
-
-- [ ] Add delete button to session items
-- [ ] Implement delete session function (with confirmation)
-- [ ] Add rename button to session items
-- [ ] Implement rename session function (reusing existing modal)
-- [ ] Update session list refresh after delete/rename operations
-
-## 7. Permissions Gate
-
-- [ ] Research permission gating implementation
-- [ ] Design permission model (read/write/execute per directory or file)
-- [ ] Create permission checking functions
-- [ ] Integrate with tool execution layer
-- [ ] Add UI for managing permissions
-
-> Research required for permissions gate and bash execution.
-
-## 8. Bash Execution
-
-- [ ] Research bash execution implementation in browser environment
-- [ ] Design safe execution model (sandboxed, limited commands)
-- [ ] Implement bash tool for agent
-- [ ] Add output streaming for bash commands
-- [ ] Add permission checks before execution
-
-> Research required for permissions gate and bash execution.
-
-## 9. Root Directory for Tool Calls (CWD) — Research Task
-
-- [x] Research where session/project state should live (session file, separate project config, in-memory)
-- [ ] Research how tool path resolution should be handled (`agent/callFunction.js`, `agent/tools.js`, or `fs.js`)
-- [ ] Determine how to pass `cwd` through `startAgentLoop` → `runAgentTurn` → `callFunction`
-- [ ] Decide UI location for cwd display/control (`sessionRenderer.js` session header, prompt area, etc.)
-- [ ] Check if OpenCode Go API supports cwd-aware tool calls natively or if resolution happens locally
-- [ ] Document findings before implementation
-
-## 10. Folder-Based Session Organization
-
-- [ ] **Research**: Review https://github.com/Dwsy/pi-session-manager/tree/main for design patterns
-- [ ] Update `listSessions` function to handle folder paths (e.g., `sessions/project1/session.json`)
-- [ ] Create folder metadata file or use directory structure for folders
-- [ ] Add "New Folder" button in session list UI
-- [ ] Implement `createFolder(path)` and `deleteFolder(path)` in fs layer
-- [ ] Update session renderer to show hierarchical folder/tree structure
-- [ ] Add folder collapse/expand in session list
-- [ ] Add drag-and-drop to move sessions between folders
-- [ ] Update session file paths when folders are renamed/moved
-
-## 11. Per-Message Tool Selection
-
-- [ ] Create tool selection UI panel before message submission (checkboxes for each available tool)
-- [ ] Modify `agent/tools.js` `tools` array to be filterable per call
-- [ ] Pass `selectedTools` to `startAgentLoop` in `agent.js`
-- [ ] Filter tools before sending to API in `callZAPI` function
-- [ ] Add visual indicator of active tools in session UI
-
-## 12. Model Selection
-
-- [x] Research available models in OpenCode Go API (endpoint, model list, parameter format)
-- [x] Create a file documenting available model details (e.g., `models.json` or `models.md`)
-- [x] Add `model` reactive state in frontend
-- [x] Add model selection dropdown UI in session header
-- [x] Update agent paths (`startAgentLoop` → `runAgentTurn` → `opencodeAPI`) to accept and forward model parameter
-- [x] Selected model is used per message, no persistence required
-
-## 13. Custom Model Dropdown UI
-
-- [ ] Create custom styled dropdown component (replacing native `<select>`)
-  - [ ] Design dropdown with custom CSS (border, background, hover states, chevron)
-  - [ ] Implement click-to-open behavior with option list overlay
-  - [ ] Display model ID and optionally a display name
-  - [ ] Close dropdown on option select or click outside
-  - [ ] Animate open/close transitions
-  - [ ] Ensure dropdown works with existing reactive state
-
-> Native `<select>` is functional but ugly. Custom dropdown should match the app's aesthetic.
-
-## 14. Token Usage Tracking
-
-- [x] Research how to extract token usage from OpenCode Go API responses
-- [x] Add token usage display in session UI (per message and total session)
-- [x] Accumulate token counts across assistant/tool turns
-- [ ] Add cost estimation if model pricing is available
-- [ ] Display context window utilization (used vs max tokens)
-
-## Notes
-- CodeMirror static files: Will import pre-compiled JS for browser use
-- Thinking level: Research zAPI documentation for exact parameter name and format
-- Session metadata: Requires significant file structure redesign—consult PI's design first
-- Permissions & bash: Research-heavy tasks, may require additional runs for implementation
-- CWD: Implementation approach TBD pending research
-- Model selection: `callZAPI` already targets OpenCode Go API, only needs model parameter wiring
+- Should we add a settings UI for auth and model selection?
+- Should we add session forking/new-session UI beyond simple creation?
+- Should we add a button to open legacy `~/.llm_sessions/` files read-only?
+- Should we expose the `steer` / `followUp` message queueing in the UI, or keep simple single-prompt behavior?

@@ -128,16 +128,79 @@ h4,h5,h6 {
 }
 
 #sessionList li {
-	padding: 0.75em;
 	cursor: pointer;
-	border-bottom: 0.5px solid var(--col);
-	margin-bottom: -0.5px;
+	border-top: 0.5px solid var(--col);
 	transition: background 0.2s ease;
 }
 
-#sessionList li:hover {
+li.session-item {
+	font-size: .9em;
+}
+
+li.session-item:hover {
 	background: var(--col);
 	color: var(--bg);
+}
+
+/* Workspace Grouping */
+
+.workspace-header {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	padding: 0.75em;
+	font-weight: bold;
+	cursor: pointer;
+	transition: background 0.2s ease;
+}
+
+.workspace-header:hover {
+	background: var(--col);
+	color: var(--bg);
+}
+
+.workspace-name {
+	text-transform: uppercase;
+	font-size: 0.8em;
+	letter-spacing: 0.05em;
+}
+
+.workspace-toggle {
+	font-size: 0.75em;
+}
+
+.workspace-sessions {
+	list-style: none;
+	padding-left: 0.75em;
+}
+
+.workspace-sessions[hide='true'] {
+	display: none;
+}
+
+#sessionList li.session-item {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	padding: 0.25em;
+	margin: 0;
+	cursor: pointer;
+	transition: background 0.2s ease;
+}
+
+#sessionList li.session-item.active {
+	background: var(--col);
+	color: var(--bg);
+}
+
+.session-time {
+	font-size: 0.75em;
+	opacity: 0.75;
+}
+
+.session-empty {
+	padding: 0.75em;
+	font-style: italic;
 }
 
 

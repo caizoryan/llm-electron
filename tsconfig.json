@@ -8,7 +8,8 @@
     "outDir": "dist",
     "strict": true,
     "verbatimModuleSyntax": true,
-    "explainFiles": true
+    "skipLibCheck": true,
+    "explainFiles": false
   },
   "include": ["src"]
 }
