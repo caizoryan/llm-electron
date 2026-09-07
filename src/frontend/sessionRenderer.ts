@@ -7,7 +7,7 @@ import { state, DEFAULT_CWD } from './state.js';
 
 import { createPromptEditor, createCwdEditor, getPromptEditor, getCwdEditor, Vim } from './editor.js'
 import { createToolCallItem, createToolCallResult } from './toolCallRenderer.js'
-import { getText, MessageRole, createSessionItemElement, createNarrativizationBlock, createUsageBlock } from './messageRenderer.js'
+import { getText, MessageRole, createSessionItemElement, createNarrativizationBlock, createUsageBlock, renderSessionItem } from './messageRenderer.js'
 import { createAgentRunningIndicator, createCwdModal, createCwdPicker, createModelDropdown, createThinkingToggle } from './sessionControls.js'
 
 // ===============================
@@ -103,6 +103,26 @@ const handleAgentEvent = (event) => {
   })
 };
 
+export const renderSessionHistory = (messages: any[]) => {
+  // Preserve the prompt box while clearing message history.
+  const promptBox = sessionMessagesContainer.querySelector('.prompt-box');
+  sessionMessagesContainer.innerHTML = '';
+  if (promptBox) {
+    sessionMessagesContainer.appendChild(promptBox);
+  }
+
+  currentMessageElement = undefined;
+  currentMessageContent = undefined;
+  currentMessageReasoning = undefined;
+
+  for (const message of messages) {
+    const item = renderSessionItem(message, state.renderingStrategy.value());
+    if (item) {
+      sessionMessagesContainer.appendChild(item);
+    }
+  }
+};
+
 window.electronAPI.onAgentEvent((piEvent) => {
   const event = mapPiSdkEvent(piEvent);
   if (event) {
@@ -186,6 +206,7 @@ const createSessionRenderer = () => {
           name: 'untitled',
         });
         state.currentSessionPath.next(path);
+        renderSessionHistory([]);
       }
 
       await window.electronAPI.prompt(prompt);

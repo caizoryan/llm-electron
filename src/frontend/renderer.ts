@@ -1,21 +1,13 @@
 import { dom } from './lib/dom.js';
 import { memo,reactive } from './lib/chowk.js';
-import { createSessionRenderer } from './sessionRenderer.js';
-import { fs } from '../fs.js';
+import { createSessionRenderer, renderSessionHistory } from './sessionRenderer.js';
 import { modalPopUp } from './modal.js';
-import { systemPrompt } from '../agent/systemPrompt.js';
-import { SessionManager } from '../agent/sessionManager.js';
-import { createSystemMessage } from '../agent/sessionFormat.js';
 import { state } from './state.js';
 
 
 // ===============================
 // CONSTANTS & CONFIGURATION
 // ===============================
-const SESSION_DIRECTORIES = [
-  '/Users/aaryan/.llm_sessions/',
-];
-const DEFAULT_SYSTEM_PROMPT = systemPrompt;
 const UNTITLED_WORKSPACE = 'Untitled';
 
 
@@ -30,8 +22,8 @@ const stripExtension = (filename: string, ext: string) => {
   return filename.endsWith(ext) ? filename.slice(0, -ext.length) : filename;
 };
 
-const formatRelativeTime = (timestamp: number) => {
-  const diffMs = Date.now() - timestamp;
+const formatRelativeTime = (date: Date) => {
+  const diffMs = Date.now() - date.getTime();
   const diffSec = Math.floor(diffMs / 1000);
   if (diffSec < 60) return 'now';
   const diffMin = Math.floor(diffSec / 60);
@@ -45,63 +37,34 @@ const formatRelativeTime = (timestamp: number) => {
   return `${Math.floor(diffMo / 12)}y ago`;
 };
 
-interface SessionFile {
-  path: string;
-  filename: string;
-}
-
 interface SessionMeta {
   path: string;
-  filename: string;
   name: string;
-  createdAt: number;
+  created: Date;
+  modified: Date;
   cwd: string;
   workspaceName: string;
 }
 
 // ===============================
-// FILE OPERATIONS
+// MAPPING
 // ===============================
-const listSessionFiles = async (): Promise<SessionFile[]> => {
-  const all: SessionFile[] = [];
-  for (const dir of SESSION_DIRECTORIES) {
-    try {
-      const result = await fs.listFiles(dir);
-      if (!result) continue;
-      const files = result.split('\n').filter(file => file.endsWith('.jsonl'));
-      for (const filename of files) {
-        all.push({ path: dir + filename, filename });
-      }
-    } catch (err) {
-      console.error(`Failed to list sessions in ${dir}:`, err);
-    }
-  }
-  return all;
-};
-
-const readSessionMeta = async (file: SessionFile): Promise<SessionMeta | null> => {
-  try {
-    const lines = await fs.readFirstNLines(file.path, 1);
-    const header = lines?.[0] ? JSON.parse(lines[0]) : null;
-    if (!header || header.type !== 'session') {
-      console.warn(`Invalid session header: ${file.path}`);
-      return null;
-    }
-    const cwd = header.cwd || '';
-    const workspaceName = cwd ? basename(cwd) : UNTITLED_WORKSPACE;
-    const name = stripExtension(file.filename, '.jsonl');
-    return {
-      path: file.path,
-      filename: file.filename,
-      name,
-      createdAt: header.timestamp || 0,
-      cwd,
-      workspaceName,
-    };
-  } catch (err) {
-    console.warn(`Failed to read session meta: ${file.path}`, err);
+const toSessionMeta = (info: any): SessionMeta | null => {
+  if (!info || typeof info.path !== 'string') {
+    console.warn('Invalid session info from pi-sdk:', info);
     return null;
   }
+  const cwd = info.cwd || '';
+  const workspaceName = cwd ? basename(cwd) : UNTITLED_WORKSPACE;
+  const name = info.name || stripExtension(basename(info.path), '.jsonl');
+  return {
+    path: info.path,
+    name,
+    created: info.created ? new Date(info.created) : new Date(),
+    modified: info.modified ? new Date(info.modified) : new Date(),
+    cwd,
+    workspaceName,
+  };
 };
 
 // ===============================
@@ -119,7 +82,7 @@ const groupSessionsByWorkspace = (sessions: SessionMeta[]) => {
 
 const sortSessions = (sessions: SessionMeta[]) => {
   return sessions.slice().sort((a, b) => {
-    const timeDiff = b.createdAt - a.createdAt;
+    const timeDiff = b.created.getTime() - a.created.getTime();
     if (timeDiff !== 0) return timeDiff;
     return a.name.localeCompare(b.name);
   });
@@ -143,7 +106,7 @@ const createNewSession = async (sessionName) => {
     name: sessionName,
   });
   state.currentSessionPath.next(path);
-  await loadSessionList();
+  renderSessionHistory([]);
 };
 
 const renderSessionList = (listElement: HTMLElement, sessions: SessionMeta[]) => {
@@ -192,12 +155,15 @@ const renderSessionList = (listElement: HTMLElement, sessions: SessionMeta[]) =>
       const sessionItem = dom(['li.session-item', {
         'data-path': session.path,
         onclick: async () => {
-          await window.electronAPI.openSession(session.path);
+          const { history, cwd } = await window.electronAPI.openSession(session.path);
+					console.log('session path', session.path, 'cwd', cwd)
           state.currentSessionPath.next(session.path);
+					state.currentCwd.next(cwd)
+          renderSessionHistory(history);
         },
       },
         ['span.session-name', session.name],
-        ['span.session-time', formatRelativeTime(session.createdAt)],
+        ['span.session-time', formatRelativeTime(session.modified)],
       ]);
       sessionContainer.appendChild(sessionItem);
     }
@@ -220,11 +186,16 @@ const updateActiveSession = () => {
 
 const loadSessionList = async () => {
   sessionListElement.textContent = 'Loading...';
-  const files = await listSessionFiles();
-  const metas = await Promise.all(files.map(readSessionMeta));
+  const sessions = await window.electronAPI.listSessions(state.currentCwd.value());
+	console.log(sessions)
+  const metas = sessions.map(toSessionMeta);
   const validMetas = metas.filter(Boolean) as SessionMeta[];
   renderSessionList(sessionListElement, validMetas);
 };
+
+state.currentCwd.subscribe(async () => {
+  await loadSessionList();
+});
 
 // ===============================
 // UI STATE
@@ -233,6 +204,7 @@ const expandedWorkspaces = reactive(new Set<string>());
 
 state.currentSessionPath.subscribe(() => {
   updateActiveSession();
+  loadSessionList();
 });
 
 // ===============================

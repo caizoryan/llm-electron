@@ -23,6 +23,7 @@ declare global {
         id: string;
         name?: string;
         cwd: string;
+        history: any[];
         modelFallbackMessage?: string;
       }>;
       continueRecentSession: (cwd: string) => Promise<{
@@ -30,9 +31,20 @@ declare global {
         id: string;
         name?: string;
         cwd: string;
+        history: any[];
         modelFallbackMessage?: string;
       }>;
-      listSessions: (cwd: string) => Promise<any[]>;
+      listSessions: (cwd: string) => Promise<{
+        path: string;
+        id: string;
+        cwd: string;
+        name?: string;
+        created: string | number | Date;
+        modified: string | number | Date;
+        messageCount?: number;
+        firstMessage?: string;
+        allMessagesText?: string;
+      }[]>;
       prompt: (text: string) => Promise<void>;
       setModel: (args: { provider: string; id: string }) => Promise<void>;
       setThinkingLevel: (level: string) => Promise<void>;

@@ -12,6 +12,89 @@ import type { BrowserWindow } from "electron";
 type ThinkingLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 
 // ---------------------------------------------------------------------------
+// History mapping
+// ---------------------------------------------------------------------------
+function mapAgentMessageToHistory(message: any): any | null {
+  if (!message) return null;
+
+  if (message.role === "user") {
+    const content =
+      typeof message.content === "string"
+        ? [{ type: "text", text: message.content }]
+        : (message.content || [])
+            .filter((c: any) => c.type === "text")
+            .map((c: any) => ({ type: "text", text: c.text }));
+    return {
+      type: "message",
+      role: "user",
+      content,
+      timestamp: message.timestamp,
+    };
+  }
+
+  if (message.role === "assistant") {
+    const content = (message.content || []).map((c: any) => {
+      if (c.type === "toolCall") {
+        return {
+          type: "toolCall",
+          id: c.id,
+          name: c.name,
+          arguments:
+            typeof c.arguments === "string"
+              ? c.arguments
+              : JSON.stringify(c.arguments ?? {}),
+        };
+      }
+      return c;
+    });
+
+    return {
+      type: "message",
+      role: "assistant",
+      content,
+      model: message.model,
+      usage: message.usage
+        ? {
+            input: message.usage.input,
+            output: message.usage.output,
+            cacheRead: message.usage.cacheRead,
+            cacheWrite: message.usage.cacheWrite,
+            totalTokens: message.usage.totalTokens,
+          }
+        : undefined,
+      stopReason: message.stopReason,
+      errorMessage: message.errorMessage,
+      timestamp: message.timestamp,
+    };
+  }
+
+  if (message.role === "toolResult") {
+    const content = (message.content || [])
+      .filter((c: any) => c.type === "text")
+      .map((c: any) => ({ type: "text", text: c.text }));
+    return {
+      type: "message",
+      role: "tool",
+      toolCallId: message.toolCallId,
+      toolName: message.toolName,
+      content,
+      isError: message.isError,
+      timestamp: message.timestamp,
+    };
+  }
+
+  // Skip extended messages (bashExecution, custom, branch/compaction summaries)
+  return null;
+}
+
+function buildSessionHistory(sessionManager: any) {
+  const context = sessionManager.buildSessionContext();
+  return (context.messages || [])
+    .map(mapAgentMessageToHistory)
+    .filter(Boolean);
+}
+
+// ---------------------------------------------------------------------------
 // Module-level state
 // ---------------------------------------------------------------------------
 let modelRuntime: ModelRuntime | null = null;
@@ -75,6 +158,8 @@ export async function openSession(path: string) {
   await disposeActiveSession();
 
   const sessionManager = SessionManager.open(path);
+  const history = buildSessionHistory(sessionManager);
+
   const { session, modelFallbackMessage } = await createAgentSession({
     cwd: sessionManager.getCwd(),
     agentDir: getAgentDir(),
@@ -93,6 +178,7 @@ export async function openSession(path: string) {
     id: session.sessionId,
     name: session.sessionName,
     cwd: sessionManager.getCwd(),
+    history,
     modelFallbackMessage,
   };
 }
@@ -101,6 +187,8 @@ export async function continueRecentSession(cwd: string) {
   await disposeActiveSession();
 
   const sessionManager = SessionManager.continueRecent(cwd);
+  const history = buildSessionHistory(sessionManager);
+
   const { session, modelFallbackMessage } = await createAgentSession({
     cwd,
     agentDir: getAgentDir(),
@@ -119,12 +207,16 @@ export async function continueRecentSession(cwd: string) {
     id: session.sessionId,
     name: session.sessionName,
     cwd: sessionManager.getCwd(),
+    history,
     modelFallbackMessage,
   };
 }
 
-export async function listSessions(cwd: string) {
-  return SessionManager.list(cwd);
+export async function listSessions() {
+  const sessions = await SessionManager.listAll();
+	
+  console.log("Sessions:", JSON.stringify(sessions, null, 2));
+  return sessions;
 }
 
 // ---------------------------------------------------------------------------
